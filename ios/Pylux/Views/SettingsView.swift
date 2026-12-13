@@ -372,6 +372,9 @@ struct SettingsView: View {
             // 3b. Upscaler + frame generation
             EnhancementSettingsSection()
 
+            // 3c. Video position + console dock
+            StreamLayoutSettingsSection()
+
             // 4. Cloud Settings (shared across cloud library + catalog)
             cloudSettingsSection
 

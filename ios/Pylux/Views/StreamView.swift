@@ -53,6 +53,12 @@ struct StreamView: View {
     @State private var pipClosedByUser = false
     @State private var pipIsPossible = false
     @StateObject private var donationCoordinator = DonationPromptCoordinator.shared
+    @AppStorage(StreamLayoutSettings.positionKey) private var videoPositionRaw: String = VideoPosition.top.rawValue
+    @AppStorage(StreamLayoutSettings.dockKey) private var consoleDockEnabled: Bool = true
+    @AppStorage(StreamLayoutSettings.roundedKey) private var roundedCorners: Bool = true
+    @State private var screenSize: CGSize = .zero
+    @State private var dockMetrics: StreamMetrics?
+    @State private var dockDrops: Int = 0
 
     init(connectInfo: StreamConnectInfo) {
         self.connectInfo = connectInfo
@@ -82,9 +88,11 @@ struct StreamView: View {
     /// "4.7 Mbps • PL 1.1% • DF/s 0 • 60 FPS • 90 ms • 1280×720".
     private func updateStats() {
         // No native read unless the overlay is actually showing — zero cost when off.
-        guard showStats, isConnected, let m = session.metrics() else { return }
+        guard showStats || dockVisible, isConnected, let m = session.metrics() else { return }
         let drops: Int64 = lastDroppedFrames < 0 ? 0 : max(0, Int64(m.droppedFrames) - lastDroppedFrames)
         lastDroppedFrames = Int64(m.droppedFrames)
+        dockMetrics = m
+        dockDrops = Int(drops)
         var parts: [String] = []
         parts.append(String(format: "%.1f Mbps", m.bitrateMbps))
         parts.append(String(format: "PL %.1f%%", m.packetLoss * 100.0))
@@ -110,9 +118,20 @@ struct StreamView: View {
                 videoHostView = view
                 session.attachToView(view)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // In Fit mode the view is sized to the picture itself, so its corners can be rounded.
+            .frame(width: fitFramed ? videoWidth : nil, height: fitFramed ? videoHeight : nil)
+            .clipShape(RoundedRectangle(cornerRadius: fitFramed && roundedCorners ? StreamLayoutSettings.displayCornerRadius : 0,
+                                        style: .continuous))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pinnedLayout ? .top : .center)
             .ignoresSafeArea()
             .clipped()
+            .onChange(of: fitFramed) { _ in
+                DispatchQueue.main.async { if let v = videoHostView { session.attachToView(v) } }
+            }
+            .onChange(of: pinnedLayout) { _ in
+                // Re-read the layer size for the upscaler target after the layout flips.
+                DispatchQueue.main.async { if let v = videoHostView { session.attachToView(v) } }
+            }
 
             // Always show at least PS when full/touchpad controls are off (no tap-to-show overlay anymore).
             StreamTouchControlsOverlayRepresentable(
@@ -127,9 +146,34 @@ struct StreamView: View {
             .ignoresSafeArea()
             .allowsHitTesting(true)
 
+            // Console dock: fills the strip under a top-pinned picture.
+            if dockVisible {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    ConsoleDockView(
+                        metrics: dockMetrics,
+                        dropsPerSecond: dockDrops,
+                        enhancerStatus: session.enhancer.statusText,
+                        pipAvailable: pipIsPossible,
+                        onScreenControls: $onScreenControls,
+                        touchpadOnly: $touchpadOnly,
+                        displayMode: $displayMode,
+                        onButton: { session.input.tapButton($0) },
+                        onPiP: { session.pipManager.startIfPossible() },
+                        onDisconnect: {
+                            session.pause()
+                            dismiss()
+                        }
+                    )
+                    .frame(height: dockHeight)
+                }
+                .ignoresSafeArea()
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             // Performance stats overlay: single top-centered row. Stays visible while
             // toggled on and connected, independent of the auto-hiding control bar.
-            if showStats, isConnected {
+            if showStats, isConnected, !dockVisible {
                 VStack {
                     Text(statsText)
                         .font(.system(size: 12, weight: .regular, design: .monospaced))
@@ -146,8 +190,8 @@ struct StreamView: View {
                 .transition(.opacity)
             }
 
-            // Bottom overlay bar (matches Android's stream overlay)
-            if showOverlay {
+            // Bottom overlay bar (matches Android's stream overlay); the dock replaces it.
+            if showOverlay, !dockVisible {
                 VStack {
                     Spacer()
                     overlayBar
@@ -205,6 +249,15 @@ struct StreamView: View {
         // NavigationStack / fullScreenCover still propose safe-area-inset size to children; expand to physical edges
         // so zoom (resizeAspectFill) can use full width (Android SurfaceView is match_parent).
         .ignoresSafeArea()
+        .background(
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { screenSize = g.size }
+                    .onChange(of: g.size) { screenSize = $0 }
+            }
+            .ignoresSafeArea()
+        )
+        .animation(.easeInOut(duration: 0.25), value: pinnedLayout)
         .statusBar(hidden: true)
         .onAppear {
             // Match Android StreamActivity userLandscape (async so presentation from parent is committed).
@@ -404,6 +457,38 @@ struct StreamView: View {
                 .foregroundColor(displayMode == mode ? .accentColor : .white.opacity(0.7))
                 .frame(width: 48, height: 36)
         }
+    }
+
+    // MARK: - Top-pinned layout + console dock
+
+    private var videoAspect: CGFloat {
+        CGFloat(connectInfo.videoWidth) / CGFloat(max(connectInfo.videoHeight, 1))
+    }
+
+    /// Fit-mode picture flush with the top edge, spare height collected at the bottom.
+    private var pinnedLayout: Bool {
+        videoPositionRaw == VideoPosition.top.rawValue && displayMode == .fit
+            && screenSize.width > 0 && screenSize.height - videoHeight >= 1
+    }
+
+    private var videoHeight: CGFloat {
+        guard screenSize.width > 0 else { return 0 }
+        return min(screenSize.height, (screenSize.width / videoAspect).rounded(.down))
+    }
+
+    private var videoWidth: CGFloat {
+        guard screenSize.width > 0 else { return 0 }
+        return min(screenSize.width, (videoHeight * videoAspect).rounded(.down))
+    }
+
+    /// Fit mode with a measured screen: the video view is framed to the picture rect.
+    private var fitFramed: Bool { displayMode == .fit && screenSize.width > 0 && screenSize.height > 0 }
+
+    private var dockHeight: CGFloat { max(0, screenSize.height - videoHeight) }
+
+    /// Needs ~90 pt of free space (an iPad has ~150 pt under a 16:9 picture; phones have none).
+    private var dockVisible: Bool {
+        pinnedLayout && consoleDockEnabled && dockHeight >= 90 && !session.pipManager.isActive
     }
 
     private func scheduleHideOverlay() {

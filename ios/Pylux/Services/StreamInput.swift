@@ -19,6 +19,8 @@ class StreamInput {
 
     private var controllerState = ChiakiControllerState()
     private var touchOverlayState = ChiakiControllerState()
+    /// Buttons held by the console dock (Home / Create / Options / Touchpad taps).
+    private var dockButtons: UInt32 = 0
     // Physical DualSense touchpad (click + up to two fingers). Tracked persistently
     // because chiaki touch ids are handles that must survive across merges.
     private var physicalTouchpadState = ChiakiControllerState()
@@ -101,6 +103,17 @@ class StreamInput {
     func syncTouchOverlayState(_ state: ChiakiControllerState) {
         touchOverlayState = state
         mergeGamepadWithTouchAndNotify()
+    }
+
+    /// Momentary button press from the console dock, e.g. 1 << 15 for the PS/Home button.
+    func tapButton(_ bit: UInt32, holdFor seconds: TimeInterval = 0.12) {
+        dockButtons |= bit
+        mergeGamepadWithTouchAndNotify()
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self else { return }
+            self.dockButtons &= ~bit
+            self.mergeGamepadWithTouchAndNotify()
+        }
     }
 
     func clearTouchOverlayState() {
@@ -231,6 +244,7 @@ class StreamInput {
         chiaki_controller_state_set_idle(&merged)
         chiaki_controller_state_or(&merged, &gamepad, &touchOverlayState)
         chiaki_controller_state_or(&controllerState, &merged, &physicalTouchpadState)
+        controllerState.buttons |= dockButtons
         notifyIfChanged()
     }
 
