@@ -1,0 +1,149 @@
+# Build an UNSIGNED .ipa for sideloading (AltStore, SideStore, Sideloadly, TrollStore…).
+#
+# No Apple developer account or secrets needed: the app is built with code signing
+# disabled, and your sideloading tool signs it with your own Apple ID when it installs.
+#
+# Output: workflow artifact "Pylux-Plus-ipa" plus a rolling pre-release named "ipa-<branch>".
+
+name: Build iOS IPA (sideload)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "feature/ipad-enhance" ]
+    paths:
+      - "ios/**"
+      - "lib/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Changes to existing upstream files are uploaded as a patch (keeps pushes small).
+      # Apply it, commit the result back to this branch, and delete the patch.
+      - name: Apply pending patches
+        run: |
+          shopt -s nullglob
+          patches=(ios/patches/*.patch)
+          if [ ${#patches[@]} -gt 0 ]; then
+            for p in "${patches[@]}"; do echo "Applying $p"; git apply --whitespace=nowarn "$p"; done
+            git rm -q "${patches[@]}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -qm "Apply iPad enhancement patch to upstream files"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Select newest Xcode (iOS 26+ SDK needed for Liquid Glass + VT frame processors)
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          [ -n "$XC" ] || XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      - name: Extract version
+        id: extract_version
+        uses: ./.github/actions/extract-version
+
+      - name: Install build dependencies
+        run: |
+          retry() { local n=1; until "$@"; do [ $n -ge 4 ] && return 1; sleep $((n*15)); n=$((n+1)); done; }
+          retry brew install cmake ninja protobuf@29 python-setuptools
+          pip3 install --user --break-system-packages 'protobuf>=5,<6'
+          echo "$(brew --prefix)/opt/protobuf@29/bin" >> "$GITHUB_PATH"
+
+      - name: Download iOS toolchain
+        working-directory: ios
+        run: |
+          [ -f ios.toolchain.cmake ] || curl -sL -o ios.toolchain.cmake \
+            https://raw.githubusercontent.com/leetal/ios-cmake/master/ios.toolchain.cmake
+
+      - name: Guard against unsafe inline setters (same check as ios/build.sh)
+        run: |
+          forbidden="chiaki_session_set_event_cb|chiaki_session_set_video_sample_cb|chiaki_session_set_audio_sink|chiaki_session_set_haptics_sink|chiaki_session_ctrl_set_display_sink"
+          if grep -rnE "($forbidden)\(" ios/Pylux --include="*.m" --include="*.mm" --include="*.swift" | grep -v "_ex("; then
+            echo "::error::Forbidden static-inline chiaki setter used from ios/Pylux (see ios/build.sh)"; exit 1
+          fi
+
+      - name: Build chiaki-lib (device)
+        working-directory: ios
+        run: |
+          cmake -S . -B build-iphoneos -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake \
+            -DPLATFORM=OS64 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUSE_LIBIDN2=OFF \
+            -DCURL_USE_LIBPSL=OFF \
+            -DUSE_NGHTTP2=OFF \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build-iphoneos --config Release --target chiaki-lib
+
+      - name: Create combined static library
+        working-directory: ios
+        run: |
+          find build-iphoneos -name "*.a" -print0 | xargs -0 libtool -static -o build-iphoneos/libchiaki_complete.a
+
+      - name: Build app (unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Pylux.xcodeproj \
+            -scheme Pylux \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-derived \
+            build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.pylux.stream.plus \
+            INFOPLIST_KEY_CFBundleDisplayName="Pylux+" \
+            MARKETING_VERSION="${{ steps.extract_version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.extract_version.outputs.semver_build_id }}" \
+            | tee xcodebuild.log | grep -E "error:|warning: .*StreamEnhancer|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" xcodebuild.log || { tail -200 xcodebuild.log; exit 1; }
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          APP=$(find build-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          [ -d "$APP" ] || { echo "::error::No .app produced"; exit 1; }
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          IPA="Pylux-Plus-${{ steps.extract_version.outputs.version }}-unsigned.ipa"
+          /usr/bin/zip -qry "$IPA" Payload
+          echo "IPA=ios/$IPA" >> "$GITHUB_ENV"
+          ls -lh "$IPA"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pylux-Plus-ipa
+          path: ${{ env.IPA }}
+          if-no-files-found: error
+
+      - name: Publish rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ipa-${GITHUB_REF_NAME//\//-}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" "$IPA" --prerelease --target "$GITHUB_SHA" \
+            --title "Pylux+ unsigned IPA (${GITHUB_REF_NAME}, ${GITHUB_SHA::7})" \
+            --notes "Unsigned build for sideloading on iPadOS 26+. Sign/install with AltStore, SideStore or Sideloadly."
