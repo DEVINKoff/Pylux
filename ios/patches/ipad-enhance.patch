@@ -1,0 +1,1004 @@
+diff --git a/ios/ENHANCED.md b/ios/ENHANCED.md
+new file mode 100644
+index 0000000..4af46f9
+--- /dev/null
++++ b/ios/ENHANCED.md
+@@ -0,0 +1,19 @@
++# Pylux+ (iPad enhanced fork)
++
++Branch 'feature/ipad-enhance' adds, on top of upstream Pylux:
++
++- **Upscaler**: Settings → Image Enhancement → Upscaler.
++  - *ML Super Resolution* uses VideoToolbox 'VTLowLatencySuperResolutionScaler' (iPadOS 26+).
++  - *MetalFX* uses 'MTLFXSpatialScaler' and runs on any Apple GPU.
++  - *Auto* (default) picks ML when the device supports it, otherwise MetalFX.
++  - The default stream resolution is now 1080p, so the upscaler has a full-detail source.
++- **Frame generation** (optional, off by default): VideoToolbox 'VTLowLatencyFrameInterpolation'
++  inserts one ML frame between real frames when the stream runs below the display rate
++  (30 fps → 60 fps on a 60 Hz iPad). It adds about half a source frame of latency.
++- **Liquid Glass** styling for console cards, buttons, the in-stream bar and the stats pill
++  (iPadOS 26+, with a material fallback on older versions).
++- **Unsigned IPA CI**: '.github/workflows/build-ios-ipa.yml' builds 'Pylux-Plus-*-unsigned.ipa'
++  for AltStore, SideStore or Sideloadly, with no Apple developer account needed.
++
++Code: 'ios/Pylux/Services/StreamEnhancer.swift', 'ios/Pylux/Views/EnhancementSettingsView.swift',
++and a small 'enhanceHandler' hook in 'ios/Pylux/Bridge/VideoDecoder.m'.
+diff --git a/ios/Pylux.xcodeproj/project.pbxproj b/ios/Pylux.xcodeproj/project.pbxproj
+index ea8d3e3..db16090 100644
+--- a/ios/Pylux.xcodeproj/project.pbxproj
++++ b/ios/Pylux.xcodeproj/project.pbxproj
+@@ -13,6 +13,8 @@
+ 		A1000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000014 /* Assets.xcassets */; };
+ 		A1000005 /* ChiakiSessionBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000017 /* ChiakiSessionBridge.m */; };
+ 		A1000006 /* StreamVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* StreamVideoView.swift */; };
++		A7000001 /* StreamEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7000002 /* StreamEnhancer.swift */; };
++		A7000003 /* EnhancementSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7000004 /* EnhancementSettingsView.swift */; };
+ 		A1000007 /* VideoDecoder.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000021 /* VideoDecoder.m */; };
+ 		A1000008 /* SessionEventReceiver.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000023 /* SessionEventReceiver.m */; };
+ 		A1000009 /* StreamSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000025 /* StreamSession.swift */; };
+@@ -76,6 +78,8 @@
+ 		A1000017 /* ChiakiSessionBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ChiakiSessionBridge.m; sourceTree = "<group>"; };
+ 		A1000018 /* ChiakiSessionBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ChiakiSessionBridge.h; sourceTree = "<group>"; };
+ 		A1000019 /* StreamVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamVideoView.swift; sourceTree = "<group>"; };
++		A7000002 /* StreamEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamEnhancer.swift; sourceTree = "<group>"; };
++		A7000004 /* EnhancementSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnhancementSettingsView.swift; sourceTree = "<group>"; };
+ 		A1000021 /* VideoDecoder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = VideoDecoder.m; sourceTree = "<group>"; };
+ 		A1000022 /* VideoDecoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VideoDecoder.h; sourceTree = "<group>"; };
+ 		A1000023 /* SessionEventReceiver.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SessionEventReceiver.m; sourceTree = "<group>"; };
+@@ -235,6 +239,7 @@
+ 		A2000004 /* Services */ = {
+ 			isa = PBXGroup;
+ 			children = (
++				A7000002 /* StreamEnhancer.swift */,
+ 				A3000006 /* CloudCatalogService.swift */,
+ 				A3000005 /* CloudStreamingBackend.swift */,
+ 				A1000200 /* PictureInPictureManager.swift */,
+@@ -253,6 +258,7 @@
+ 		A2000005 /* Views */ = {
+ 			isa = PBXGroup;
+ 			children = (
++				A7000004 /* EnhancementSettingsView.swift */,
+ 				A1000125 /* AutoRegistrationView.swift */,
+ 				A3000007 /* CloudPlayView.swift */,
+ 				A3000050 /* CachedAsyncImage.swift */,
+@@ -365,6 +371,8 @@
+ 				A1000145 /* PyluxAppDelegate.swift in Sources */,
+ 				A1000002 /* ContentView.swift in Sources */,
+ 				A1000006 /* StreamVideoView.swift in Sources */,
++				A7000001 /* StreamEnhancer.swift in Sources */,
++				A7000003 /* EnhancementSettingsView.swift in Sources */,
+ 				A1000003 /* ChiakiBridge.m in Sources */,
+ 				A1000192 /* PyluxChiakiLog.m in Sources */,
+ 				A1000005 /* ChiakiSessionBridge.m in Sources */,
+diff --git a/ios/Pylux/Bridge/VideoDecoder.h b/ios/Pylux/Bridge/VideoDecoder.h
+index caa237e..4a3c526 100644
+--- a/ios/Pylux/Bridge/VideoDecoder.h
++++ b/ios/Pylux/Bridge/VideoDecoder.h
+@@ -18,6 +18,13 @@ typedef NS_ENUM(NSInteger, PyluxVideoCodec) {
+  */
+ typedef void (^PyluxVideoDecoderFrameCallback)(CVPixelBufferRef pixelBuffer, CMTime presentationTime);
+ 
++/**
++ * Optional post-processing hook (upscaler / frame generation). Called on the decoder thread.
++ * Return YES when the handler takes ownership of presenting the frame; the decoder then
++ * skips its own enqueue to the display layer. Return NO to use the normal direct path.
++ */
++typedef BOOL (^PyluxVideoDecoderEnhanceHandler)(CVPixelBufferRef pixelBuffer, CMTime presentationTime);
++
+ /**
+  * VideoToolbox decoder for Chiaki H.264/HEVC stream.
+  * Accepts Annex B NAL data, decodes via VTDecompressionSession, outputs CVPixelBuffers.
+@@ -28,6 +35,7 @@ typedef void (^PyluxVideoDecoderFrameCallback)(CVPixelBufferRef pixelBuffer, CMT
+ @property (nonatomic, assign) int32_t height;
+ @property (nonatomic, assign) PyluxVideoCodec codec;
+ @property (nonatomic, copy, nullable) PyluxVideoDecoderFrameCallback frameCallback;
++@property (atomic, copy, nullable) PyluxVideoDecoderEnhanceHandler enhanceHandler;
+ 
+ - (instancetype)initWithWidth:(int32_t)width height:(int32_t)height codec:(PyluxVideoCodec)codec;
+ 
+diff --git a/ios/Pylux/Bridge/VideoDecoder.m b/ios/Pylux/Bridge/VideoDecoder.m
+index c081664..19e7a24 100644
+--- a/ios/Pylux/Bridge/VideoDecoder.m
++++ b/ios/Pylux/Bridge/VideoDecoder.m
+@@ -49,6 +49,10 @@ static void outputCallback(void *decompressionOutputRefCon,
+     if (dec.frameCallback) {
+         dec.frameCallback(imageBuffer, presentationTimeStamp);
+     }
++    PyluxVideoDecoderEnhanceHandler enhance = dec.enhanceHandler;
++    if (enhance && enhance(imageBuffer, presentationTimeStamp)) {
++        return;
++    }
+     __strong AVSampleBufferDisplayLayer *layer = dec.displayLayer;
+     if (!layer && dec.framesDecoded <= 3) {
+         os_log_with_type(g_vdec_log, OS_LOG_TYPE_DEFAULT, "[outputCallback] No displayLayer attached, frame %llu", (unsigned long long)dec.framesDecoded);
+diff --git a/ios/Pylux/Services/StreamEnhancer.swift b/ios/Pylux/Services/StreamEnhancer.swift
+new file mode 100644
+index 0000000..4b5b823
+--- /dev/null
++++ b/ios/Pylux/Services/StreamEnhancer.swift
+@@ -0,0 +1,570 @@
++// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
++// Post-decode video enhancement: upscaling and frame generation.
++//
++// Pipeline (runs off the main thread, newest-frame-wins so latency never piles up):
++//
++//   VideoToolbox decoder ──► [frame generation] ──► [upscaler] ──► AVSampleBufferDisplayLayer
++//
++// Upscaler
++//   • ML (iPadOS 26+): VTLowLatencySuperResolutionScaler — Apple's real-time ML super resolution.
++//   • MetalFX: MTLFXSpatialScaler — cheap edge-aware spatial upscale, works on any Apple GPU.
++//   • Auto picks ML when the system supports it, otherwise MetalFX.
++//
++// Frame generation (iPadOS 26+): VTLowLatencyFrameInterpolation inserts one ML-interpolated
++// frame between each pair of real frames. It only kicks in when the stream runs slower than
++// the display (e.g. a 30 fps game on a 60 Hz iPad → 60 fps); a 60 fps stream on a 60 Hz
++// panel can't show extra frames, so it's skipped there. It costs about half a source frame
++// of latency (~16 ms at 30 fps), which is why it is off by default.
++
++import AVFoundation
++import CoreMedia
++import CoreVideo
++import Foundation
++import Metal
++import MetalFX
++import UIKit
++import VideoToolbox
++import os.log
++
++private let enhanceLog = OSLog(subsystem: "com.pylux.stream", category: "StreamEnhancer")
++
++// MARK: - Settings
++
++enum UpscaleMode: String, CaseIterable, Identifiable {
++    case off, auto, ml, metalFX
++    var id: String { rawValue }
++    var label: String {
++        switch self {
++        case .off: return "Off"
++        case .auto: return "Auto (best available)"
++        case .ml: return "ML Super Resolution"
++        case .metalFX: return "MetalFX"
++        }
++    }
++}
++
++enum EnhancementSettings {
++    static let upscaleKey = "enhance.upscaleMode"
++    static let frameGenKey = "enhance.frameGeneration"
++    static let statsKey = "enhance.showStatus"
++
++    static var upscaleMode: UpscaleMode {
++        UpscaleMode(rawValue: UserDefaults.standard.string(forKey: upscaleKey) ?? "") ?? .auto
++    }
++    static var frameGeneration: Bool { UserDefaults.standard.bool(forKey: frameGenKey) }
++
++    static var mlUpscaleSupported: Bool {
++        if #available(iOS 26.0, *) { return VTLowLatencySuperResolutionScalerConfiguration.isSupported }
++        return false
++    }
++    static var frameGenSupported: Bool {
++        if #available(iOS 26.0, *) { return VTLowLatencyFrameInterpolationConfiguration.isSupported }
++        return false
++    }
++    static var metalFXSupported: Bool {
++        guard let dev = MTLCreateSystemDefaultDevice() else { return false }
++        return MTLFXSpatialScalerDescriptor.supportsDevice(dev)
++    }
++}
++
++// MARK: - Public entry point
++
++/// Owns the enhancement pipeline for one StreamSession. Thread-safe entry points.
++final class StreamEnhancer: @unchecked Sendable {
++    private let lock = NSLock()
++    private weak var _layer: AVSampleBufferDisplayLayer?
++    private var _targetSize: CGSize = .zero
++    private var _enabled = false
++    private var _frameGen = false
++    private var _mode: UpscaleMode = .off
++    private var _displayFPS: Int = 60
++    private var _panelSize: CGSize = CGSize(width: 2360, height: 1640)
++    private let pipeline = EnhancerPipeline()
++    private var continuation: AsyncStream<DecodedFrame>.Continuation?
++    private var worker: Task<Void, Never>?
++    private var settingsObserver: NSObjectProtocol?
++
++    /// Short human-readable state for the stats overlay ("ML 2.0× · FG on"), main-thread read.
++    private(set) var statusText: String = ""
++
++    /// Create on the main thread (StreamSession is @MainActor).
++    init() {
++        let screen = UIScreen.main
++        _displayFPS = max(screen.maximumFramesPerSecond, 30)
++        let nb = screen.nativeBounds
++        _panelSize = CGSize(width: max(nb.width, nb.height), height: min(nb.width, nb.height))
++        reloadSettings()
++        settingsObserver = NotificationCenter.default.addObserver(
++            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
++        ) { [weak self] _ in self?.reloadSettings() }
++        let (stream, cont) = AsyncStream.makeStream(of: DecodedFrame.self, bufferingPolicy: .bufferingNewest(1))
++        continuation = cont
++        let pipeline = self.pipeline
++        worker = Task.detached(priority: .userInitiated) { [weak self] in
++            for await frame in stream {
++                guard let self else { break }
++                let (layer, target, mode, fg, fps) = self.snapshot()
++                await pipeline.process(frame, layer: layer, target: target, mode: mode, frameGen: fg,
++                                       displayInterval: 1.0 / Double(fps)) { text in
++                    DispatchQueue.main.async { self.statusText = text }
++                }
++            }
++        }
++    }
++
++    deinit {
++        continuation?.finish()
++        worker?.cancel()
++        if let o = settingsObserver { NotificationCenter.default.removeObserver(o) }
++    }
++
++    func reloadSettings() {
++        let mode = EnhancementSettings.upscaleMode
++        let fg = EnhancementSettings.frameGeneration && EnhancementSettings.frameGenSupported
++        lock.lock()
++        _mode = mode
++        _frameGen = fg
++        _enabled = (mode != .off) || fg
++        lock.unlock()
++        if mode == .off && !fg { statusText = "" }
++    }
++
++    /// Call on main whenever the video view is (re)attached or resized.
++    func attach(layer: AVSampleBufferDisplayLayer?) {
++        let scale = UIScreen.main.nativeScale
++        let size = layer.map { CGSize(width: $0.bounds.width * scale, height: $0.bounds.height * scale) } ?? .zero
++        lock.lock()
++        _layer = layer
++        if size.width > 0 && size.height > 0 { _targetSize = size }
++        lock.unlock()
++    }
++
++    func install(on decoder: PyluxVideoDecoder) {
++        decoder.enhanceHandler = { [weak self] pixelBuffer, pts in
++            guard let self, self.isEnabled else { return false }
++            self.continuation?.yield(DecodedFrame(buffer: pixelBuffer, pts: pts, arrival: CACurrentMediaTime()))
++            return true
++        }
++    }
++
++    private var isEnabled: Bool {
++        lock.lock(); defer { lock.unlock() }
++        return _enabled && _layer != nil
++    }
++
++    private func snapshot() -> (AVSampleBufferDisplayLayer?, CGSize, UpscaleMode, Bool, Int) {
++        lock.lock(); defer { lock.unlock() }
++        // Fall back to the panel size if the view hasn't laid out yet.
++        let target = _targetSize == .zero ? _panelSize : _targetSize
++        return (_layer, target, _mode, _frameGen, _displayFPS)
++    }
++}
++
++struct DecodedFrame: @unchecked Sendable {
++    let buffer: CVPixelBuffer
++    let pts: CMTime
++    let arrival: CFTimeInterval
++}
++
++// MARK: - Pipeline (serialised on an actor)
++
++private actor EnhancerPipeline {
++    private var upscaler: FrameUpscaler?
++    private var upscalerKey: String = ""
++    private var upscalerFailed = Set<String>()
++    private var interpolator: AnyObject?   // MLFrameInterpolator on iOS 26+
++    private var interpolatorKey: String = ""
++    private var interpolatorFailed = false
++    private var previous: DecodedFrame?
++    private var sourceInterval: CFTimeInterval = 1.0 / 60.0
++    private var lastStatus = ""
++
++    func process(_ frame: DecodedFrame,
++                 layer: AVSampleBufferDisplayLayer?,
++                 target: CGSize,
++                 mode: UpscaleMode,
++                 frameGen: Bool,
++                 displayInterval: CFTimeInterval,
++                 status: @escaping (String) -> Void) async {
++        guard let layer else { return }
++        let w = CVPixelBufferGetWidth(frame.buffer)
++        let h = CVPixelBufferGetHeight(frame.buffer)
++
++        // Track the real source frame rate (EMA of arrival deltas).
++        if let prev = previous {
++            let dt = frame.arrival - prev.arrival
++            if dt > 0.004 && dt < 0.2 { sourceInterval = sourceInterval * 0.9 + dt * 0.1 }
++        }
++
++        // ---- Frame generation ----
++        var outputs: [(CVPixelBuffer, CMTime, CFTimeInterval)] = []  // buffer, pts, delay
++        var fgActive = false
++        if frameGen, !interpolatorFailed, let prev = previous, sourceInterval > displayInterval * 1.5,
++           #available(iOS 26.0, *) {
++            let key = "\(w)x\(h)"
++            if interpolatorKey != key {
++                interpolator = MLFrameInterpolator(width: w, height: h)
++                interpolatorKey = key
++                if interpolator == nil { interpolatorFailed = true }
++            }
++            if let interp = interpolator as? MLFrameInterpolator,
++               let mid = try? await interp.interpolate(previous: prev, current: frame) {
++                // Show the generated frame now, the real one half a source interval later.
++                outputs.append((mid, frame.pts, 0))
++                outputs.append((frame.buffer, frame.pts, sourceInterval / 2))
++                fgActive = true
++            }
++        }
++        if outputs.isEmpty { outputs.append((frame.buffer, frame.pts, 0)) }
++        previous = frame
++
++        // ---- Upscaling ----
++        let fitScale = min(target.width / CGFloat(w), target.height / CGFloat(h))
++        var scalerName = ""
++        if mode != .off, fitScale > 1.05 {
++            if let scaler = await upscalerFor(mode: mode, width: w, height: h, fitScale: fitScale) {
++                var scaled: [(CVPixelBuffer, CMTime, CFTimeInterval)] = []
++                for o in outputs {
++                    if let up = try? await scaler.upscale(o.0, pts: o.1) {
++                        scaled.append((up, o.1, o.2))
++                    } else {
++                        scaled.append(o)
++                    }
++                }
++                outputs = scaled
++                scalerName = scaler.name
++            }
++        }
++
++        let start = CACurrentMediaTime()
++        for o in outputs {
++            present(o.0, pts: o.1, on: layer, at: start + o.2)
++        }
++
++        let text = [scalerName, fgActive ? "Frame gen" : nil].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
++        if text != lastStatus {
++            lastStatus = text
++            status(text)
++            os_log(.default, log: enhanceLog, "[StreamEnhancer] active: %{public}@ src=%dx%d target=%.0fx%.0f", text, w, h, target.width, target.height)
++        }
++    }
++
++    private func upscalerFor(mode: UpscaleMode, width: Int, height: Int, fitScale: CGFloat) async -> FrameUpscaler? {
++        var candidates: [UpscaleMode] = []
++        switch mode {
++        case .off: return nil
++        case .auto: candidates = [.ml, .metalFX]
++        case .ml: candidates = [.ml, .metalFX]
++        case .metalFX: candidates = [.metalFX]
++        }
++        for c in candidates {
++            let outW = Int((CGFloat(width) * fitScale).rounded())
++            let outH = Int((CGFloat(height) * fitScale).rounded())
++            let key = "\(c.rawValue)-\(width)x\(height)-\(outW)x\(outH)"
++            if upscalerFailed.contains(key) { continue }
++            if upscalerKey == key, let u = upscaler { return u }
++            var made: FrameUpscaler?
++            if c == .ml, #available(iOS 26.0, *) {
++                made = MLUpscaler(width: width, height: height, wantedScale: Float(fitScale))
++            } else if c == .metalFX {
++                made = MetalFXUpscaler(width: width, height: height, outWidth: outW, outHeight: outH)
++            }
++            if let made {
++                upscaler = made
++                upscalerKey = key
++                return made
++            }
++            upscalerFailed.insert(key)
++            os_log(.default, log: enhanceLog, "[StreamEnhancer] %{public}@ unavailable, falling back", c.rawValue)
++        }
++        return nil
++    }
++
++    private nonisolated func present(_ buffer: CVPixelBuffer, pts: CMTime, on layer: AVSampleBufferDisplayLayer, at time: CFTimeInterval) {
++        var fmt: CMVideoFormatDescription?
++        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescriptionOut: &fmt) == noErr,
++              let fmt else { return }
++        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
++        var sbuf: CMSampleBuffer?
++        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer,
++                                                       formatDescription: fmt, sampleTiming: &timing,
++                                                       sampleBufferOut: &sbuf) == noErr,
++              let sbuf else { return }
++        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sbuf, createIfNecessary: true),
++           CFArrayGetCount(attachments) > 0 {
++            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
++            CFDictionarySetValue(dict,
++                                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
++                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
++        }
++        let send = SampleBox(sbuf)
++        let delay = time - CACurrentMediaTime()
++        let work = { [weak layer] in
++            guard let layer else { return }
++            if layer.status == .failed { layer.flush() }
++            layer.enqueue(send.buffer)
++        }
++        if delay > 0.001 {
++            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
++        } else {
++            DispatchQueue.main.async(execute: work)
++        }
++    }
++}
++
++private struct SampleBox: @unchecked Sendable {
++    let buffer: CMSampleBuffer
++    init(_ b: CMSampleBuffer) { buffer = b }
++}
++
++// MARK: - Helpers
++
++private protocol FrameUpscaler: AnyObject {
++    var name: String { get }
++    func upscale(_ src: CVPixelBuffer, pts: CMTime) async throws -> CVPixelBuffer
++}
++
++enum EnhanceError: Error { case noBuffer, transfer, metal, processing }
++
++/// Converts pixel buffers between formats (e.g. NV12 → BGRA) on the hardware transfer path.
++private final class PixelConverter {
++    private var session: VTPixelTransferSession?
++    init() { VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &session) }
++    deinit { if let s = session { VTPixelTransferSessionInvalidate(s) } }
++    func convert(_ src: CVPixelBuffer, to dst: CVPixelBuffer) throws {
++        guard let session, VTPixelTransferSessionTransferImage(session, from: src, to: dst) == noErr else { throw EnhanceError.transfer }
++    }
++}
++
++private func makePool(_ attrs: [String: Any], width: Int, height: Int, format: OSType? = nil) -> CVPixelBufferPool? {
++    var a = attrs
++    a[kCVPixelBufferWidthKey as String] = width
++    a[kCVPixelBufferHeightKey as String] = height
++    if let format { a[kCVPixelBufferPixelFormatTypeKey as String] = format }
++    if a[kCVPixelBufferIOSurfacePropertiesKey as String] == nil { a[kCVPixelBufferIOSurfacePropertiesKey as String] = [String: Any]() }
++    var pool: CVPixelBufferPool?
++    let poolAttrs: [String: Any] = [kCVPixelBufferPoolMinimumBufferCountKey as String: 4]
++    CVPixelBufferPoolCreate(kCFAllocatorDefault, poolAttrs as CFDictionary, a as CFDictionary, &pool)
++    return pool
++}
++
++private func take(_ pool: CVPixelBufferPool) throws -> CVPixelBuffer {
++    var pb: CVPixelBuffer?
++    CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pb)
++    guard let pb else { throw EnhanceError.noBuffer }
++    return pb
++}
++
++/// Formats a processor accepts, read from its attribute dictionary.
++private func acceptedFormats(_ attrs: [String: Any]) -> [OSType] {
++    let v = attrs[kCVPixelBufferPixelFormatTypeKey as String]
++    if let n = v as? NSNumber { return [n.uint32Value] }
++    if let arr = v as? [NSNumber] { return arr.map { $0.uint32Value } }
++    return []
++}
++
++@available(iOS 26.0, *)
++private func runProcessor(_ processor: VTFrameProcessor, _ params: any VTFrameProcessorParameters) async throws {
++    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
++        processor.process(parameters: params) { _, error in
++            if let error { cont.resume(throwing: error) } else { cont.resume() }
++        }
++    }
++}
++
++// MARK: - ML super resolution (iPadOS 26+)
++
++@available(iOS 26.0, *)
++private final class MLUpscaler: FrameUpscaler {
++    let name: String
++    private let processor: VTFrameProcessor
++    private let srcPool: CVPixelBufferPool
++    private let dstPool: CVPixelBufferPool
++    private let srcFormats: [OSType]
++    private let converter = PixelConverter()
++
++    init?(width: Int, height: Int, wantedScale: Float) {
++        guard VTLowLatencySuperResolutionScalerConfiguration.isSupported else { return nil }
++        let factors = VTLowLatencySuperResolutionScalerConfiguration
++            .supportedScaleFactors(frameWidth: width, frameHeight: height).sorted()
++        guard !factors.isEmpty else { return nil }
++        // Smallest supported factor that reaches the panel; else the largest available.
++        let scale = factors.first(where: { $0 >= wantedScale - 0.05 }) ?? factors.last!
++        let config = VTLowLatencySuperResolutionScalerConfiguration(frameWidth: width, frameHeight: height, scaleFactor: scale)
++        let proc = VTFrameProcessor()
++        do { try proc.startSession(configuration: config) } catch {
++            os_log(.error, log: enhanceLog, "[MLUpscaler] startSession failed: %{public}@", "\(error)")
++            return nil
++        }
++        let srcAttrs = config.sourcePixelBufferAttributes as [String: Any]
++        let dstAttrs = config.destinationPixelBufferAttributes as [String: Any]
++        let outW = Int((Float(width) * scale).rounded())
++        let outH = Int((Float(height) * scale).rounded())
++        guard let sp = makePool(srcAttrs, width: width, height: height),
++              let dp = makePool(dstAttrs, width: outW, height: outH) else { return nil }
++        processor = proc
++        srcPool = sp
++        dstPool = dp
++        srcFormats = acceptedFormats(srcAttrs) + config.supportedPixelFormats
++        name = String(format: "ML %.1f×", scale)
++        os_log(.default, log: enhanceLog, "[MLUpscaler] %dx%d → %dx%d (factors %{public}@)", width, height, outW, outH, "\(factors)")
++    }
++
++    deinit { processor.endSession() }
++
++    func upscale(_ src: CVPixelBuffer, pts: CMTime) async throws -> CVPixelBuffer {
++        var input = src
++        if !srcFormats.contains(CVPixelBufferGetPixelFormatType(src)) {
++            input = try take(srcPool)
++            try converter.convert(src, to: input)
++        }
++        let dst = try take(dstPool)
++        guard let s = VTFrameProcessorFrame(buffer: input, presentationTimeStamp: pts),
++              let d = VTFrameProcessorFrame(buffer: dst, presentationTimeStamp: pts) else { throw EnhanceError.processing }
++        try await runProcessor(processor, VTLowLatencySuperResolutionScalerParameters(sourceFrame: s, destinationFrame: d))
++        return dst
++    }
++}
++
++// MARK: - ML frame interpolation (iPadOS 26+)
++
++@available(iOS 26.0, *)
++private final class MLFrameInterpolator {
++    private let processor: VTFrameProcessor
++    private let srcPool: CVPixelBufferPool
++    private let dstPool: CVPixelBufferPool
++    private let srcFormats: [OSType]
++    private let converter = PixelConverter()
++    private var lastConverted: (pts: CMTime, buffer: CVPixelBuffer)?
++
++    init?(width: Int, height: Int) {
++        guard VTLowLatencyFrameInterpolationConfiguration.isSupported,
++              let config = VTLowLatencyFrameInterpolationConfiguration(frameWidth: width, frameHeight: height, numberOfInterpolatedFrames: 1)
++        else { return nil }
++        let proc = VTFrameProcessor()
++        do { try proc.startSession(configuration: config) } catch {
++            os_log(.error, log: enhanceLog, "[MLFrameInterpolator] startSession failed: %{public}@", "\(error)")
++            return nil
++        }
++        let srcAttrs = config.sourcePixelBufferAttributes as [String: Any]
++        let dstAttrs = config.destinationPixelBufferAttributes as [String: Any]
++        guard let sp = makePool(srcAttrs, width: width, height: height),
++              let dp = makePool(dstAttrs, width: width, height: height) else { return nil }
++        processor = proc
++        srcPool = sp
++        dstPool = dp
++        srcFormats = acceptedFormats(srcAttrs) + config.supportedPixelFormats
++        os_log(.default, log: enhanceLog, "[MLFrameInterpolator] ready %dx%d", width, height)
++    }
++
++    deinit { processor.endSession() }
++
++    private func prepare(_ f: DecodedFrame) throws -> CVPixelBuffer {
++        if srcFormats.contains(CVPixelBufferGetPixelFormatType(f.buffer)) { return f.buffer }
++        if let c = lastConverted, CMTimeCompare(c.pts, f.pts) == 0 { return c.buffer }
++        let out = try take(srcPool)
++        try converter.convert(f.buffer, to: out)
++        return out
++    }
++
++    func interpolate(previous: DecodedFrame, current: DecodedFrame) async throws -> CVPixelBuffer {
++        let p = try prepare(previous)
++        let c = try prepare(current)
++        lastConverted = (current.pts, c)
++        let dst = try take(dstPool)
++        // Previous/current need increasing timestamps; synthesise if the decoder's are flat.
++        var prevPts = previous.pts
++        if !(CMTIME_IS_NUMERIC(prevPts) && CMTimeCompare(prevPts, current.pts) < 0) {
++            prevPts = CMTimeSubtract(current.pts, CMTime(value: 1, timescale: 60))
++        }
++        let midPts = CMTimeMultiplyByRatio(CMTimeAdd(prevPts, current.pts), multiplier: 1, divisor: 2)
++        guard let pf = VTFrameProcessorFrame(buffer: p, presentationTimeStamp: prevPts),
++              let cf = VTFrameProcessorFrame(buffer: c, presentationTimeStamp: current.pts),
++              let df = VTFrameProcessorFrame(buffer: dst, presentationTimeStamp: midPts),
++              let params = VTLowLatencyFrameInterpolationParameters(sourceFrame: cf, previousFrame: pf,
++                                                                    interpolationPhase: [0.5], destinationFrames: [df])
++        else { throw EnhanceError.processing }
++        try await runProcessor(processor, params)
++        return dst
++    }
++}
++
++// MARK: - MetalFX spatial upscaler (any Apple GPU)
++
++private final class MetalFXUpscaler: FrameUpscaler {
++    let name = "MetalFX"
++    private let device: MTLDevice
++    private let queue: MTLCommandQueue
++    private let scaler: MTLFXSpatialScaler
++    private var cache: CVMetalTextureCache?
++    private let inPool: CVPixelBufferPool
++    private let outPool: CVPixelBufferPool
++    private let scratch: MTLTexture      // private-storage output MetalFX writes to
++    private let converter = PixelConverter()
++    private let inW: Int, inH: Int, outW: Int, outH: Int
++
++    init?(width: Int, height: Int, outWidth: Int, outHeight: Int) {
++        guard let dev = MTLCreateSystemDefaultDevice(), MTLFXSpatialScalerDescriptor.supportsDevice(dev),
++              let q = dev.makeCommandQueue() else { return nil }
++        let d = MTLFXSpatialScalerDescriptor()
++        d.inputWidth = width
++        d.inputHeight = height
++        d.outputWidth = outWidth
++        d.outputHeight = outHeight
++        d.colorTextureFormat = .bgra8Unorm
++        d.outputTextureFormat = .bgra8Unorm
++        d.colorProcessingMode = .perceptual
++        guard let s = d.makeSpatialScaler(device: dev) else { return nil }
++        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: outWidth, height: outHeight, mipmapped: false)
++        td.storageMode = .private
++        td.usage = s.outputTextureUsage
++        guard let tex = dev.makeTexture(descriptor: td) else { return nil }
++        let metalAttrs: [String: Any] = [kCVPixelBufferMetalCompatibilityKey as String: true]
++        guard let ip = makePool(metalAttrs, width: width, height: height, format: kCVPixelFormatType_32BGRA),
++              let op = makePool(metalAttrs, width: outWidth, height: outHeight, format: kCVPixelFormatType_32BGRA) else { return nil }
++        var newCache: CVMetalTextureCache?
++        CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &newCache)
++        guard let newCache else { return nil }
++        cache = newCache
++        device = dev; queue = q; scaler = s; scratch = tex; inPool = ip; outPool = op
++        inW = width; inH = height; outW = outWidth; outH = outHeight
++        os_log(.default, log: enhanceLog, "[MetalFX] %dx%d → %dx%d", width, height, outWidth, outHeight)
++    }
++
++    private func texture(_ pb: CVPixelBuffer, usage: MTLTextureUsage) throws -> (MTLTexture, CVMetalTexture) {
++        guard let cache else { throw EnhanceError.metal }
++        var cvTex: CVMetalTexture?
++        let attrs = [kCVMetalTextureUsage as String: NSNumber(value: usage.rawValue)] as CFDictionary
++        CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, pb, attrs, .bgra8Unorm,
++                                                  CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), 0, &cvTex)
++        guard let cvTex, let tex = CVMetalTextureGetTexture(cvTex) else { throw EnhanceError.metal }
++        return (tex, cvTex)
++    }
++
++    func upscale(_ src: CVPixelBuffer, pts: CMTime) async throws -> CVPixelBuffer {
++        let input = try take(inPool)
++        try converter.convert(src, to: input)  // NV12/P010 → BGRA
++        let output = try take(outPool)
++        let (inTex, inRef) = try texture(input, usage: scaler.colorTextureUsage)
++        let (outTex, outRef) = try texture(output, usage: [.shaderRead, .shaderWrite])
++        guard let cb = queue.makeCommandBuffer() else { throw EnhanceError.metal }
++        scaler.colorTexture = inTex
++        scaler.outputTexture = scratch
++        scaler.inputContentWidth = inW
++        scaler.inputContentHeight = inH
++        scaler.encode(commandBuffer: cb)
++        if let blit = cb.makeBlitCommandEncoder() {
++            blit.copy(from: scratch, to: outTex)
++            blit.endEncoding()
++        }
++        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
++            cb.addCompletedHandler { _ in
++                _ = inRef; _ = outRef  // keep CVMetalTextures alive until the GPU is done
++                cont.resume()
++            }
++            cb.commit()
++        }
++        if cb.status == .error { throw EnhanceError.metal }
++        return output
++    }
++}
+diff --git a/ios/Pylux/Services/StreamSession.swift b/ios/Pylux/Services/StreamSession.swift
+index 4175bff..67a6e65 100644
+--- a/ios/Pylux/Services/StreamSession.swift
++++ b/ios/Pylux/Services/StreamSession.swift
+@@ -75,6 +75,8 @@ final class StreamSession: ObservableObject {
+     let pipManager = PictureInPictureManager()
+     private var sessionRef: ChiakiSessionRef?
+     private var videoDecoder: PyluxVideoDecoder?
++    /// Upscaler + frame generation stage between the decoder and the display layer.
++    let enhancer = StreamEnhancer()
+     /// Stored view so we can attach when decoder becomes available (matches Android's stored surface).
+     private weak var pendingVideoView: StreamVideoUIView?
+     private var eventReceiver: SessionEventReceiver?
+@@ -259,6 +261,7 @@ final class StreamSession: ObservableObject {
+         os_log(.default, log: sessionLog, "[StreamSession] attachToView decoder=%{public}@ layer=%{public}@ view.bounds=%.0fx%.0f",
+                videoDecoder != nil ? "set" : "nil", layer != nil ? "ok" : "nil", bounds.width, bounds.height)
+         videoDecoder?.setDisplayLayer(layer)
++        enhancer.attach(layer: layer)
+         if let layer = layer {
+             pipManager.configure(with: layer)
+         }
+@@ -576,12 +579,14 @@ final class StreamSession: ObservableObject {
+             }
+             self.sessionRef = ref
+             self.videoDecoder = decoder
++            self.enhancer.install(on: decoder)
+             self.eventReceiver = receiver
+             // Attach stored view immediately (matches Android: setSurface when session created)
+             if let view = self.pendingVideoView, let layer = view.videoDisplayLayer {
+                 let b = layer.bounds
+                 os_log(.default, log: sessionLog, "[StreamSession] attaching stored view to new decoder layer.bounds=%.0fx%.0f", b.width, b.height)
+                 decoder.setDisplayLayer(layer)
++                self.enhancer.attach(layer: layer)
+             } else {
+                 os_log(.default, log: sessionLog, "[StreamSession] no stored view to attach (pendingVideoView=%{public}@)", self.pendingVideoView != nil ? "set" : "nil")
+             }
+@@ -751,12 +756,14 @@ final class StreamSession: ObservableObject {
+             self.holepunchSession = nil // claim already consumed above
+             self.sessionRef = ref
+             self.videoDecoder = decoder
++            self.enhancer.install(on: decoder)
+             self.eventReceiver = receiver
+             // Attach stored view immediately (matches Android: setSurface when session created)
+             if let view = self.pendingVideoView, let layer = view.videoDisplayLayer {
+                 let b = layer.bounds
+                 os_log(.default, log: sessionLog, "[StreamSession] PSN: attaching stored view layer.bounds=%.0fx%.0f", b.width, b.height)
+                 decoder.setDisplayLayer(layer)
++                self.enhancer.attach(layer: layer)
+             } else {
+                 os_log(.default, log: sessionLog, "[StreamSession] PSN: no stored view (pending=%d)", self.pendingVideoView != nil ? 1 : 0)
+             }
+diff --git a/ios/Pylux/Views/EnhancementSettingsView.swift b/ios/Pylux/Views/EnhancementSettingsView.swift
+new file mode 100644
+index 0000000..8baae4b
+--- /dev/null
++++ b/ios/Pylux/Views/EnhancementSettingsView.swift
+@@ -0,0 +1,98 @@
++// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
++// Settings for the upscaler and frame generation (see StreamEnhancer.swift).
++
++import SwiftUI
++
++struct EnhancementSettingsSection: View {
++    @AppStorage(EnhancementSettings.upscaleKey) private var upscaleRaw: String = UpscaleMode.auto.rawValue
++    @AppStorage(EnhancementSettings.frameGenKey) private var frameGen: Bool = false
++
++    private let mlOK = EnhancementSettings.mlUpscaleSupported
++    private let fxOK = EnhancementSettings.metalFXSupported
++    private let fgOK = EnhancementSettings.frameGenSupported
++
++    var body: some View {
++        Section {
++            Picker("Upscaler", selection: $upscaleRaw) {
++                ForEach(UpscaleMode.allCases) { mode in
++                    Text(mode.label).tag(mode.rawValue)
++                }
++            }
++
++            Toggle(isOn: $frameGen) {
++                VStack(alignment: .leading, spacing: 2) {
++                    Text("Frame Generation")
++                    Text(fgOK
++                         ? "Doubles 30 fps games to 60 fps. Adds ~16 ms of latency. Has no effect on 60 fps streams because the screen tops out at \(UIScreen.main.maximumFramesPerSecond) Hz."
++                         : "Needs iPadOS 26 or later.")
++                        .font(.caption)
++                        .foregroundStyle(.secondary)
++                }
++            }
++            .disabled(!fgOK)
++
++            capabilityRow
++        } header: {
++            Text("Image Enhancement")
++        } footer: {
++            Text("Stream at 1080p for the best result. The upscaler sharpens the 1080p picture to your iPad's native resolution; ML Super Resolution looks best, MetalFX uses less battery.")
++        }
++    }
++
++    @ViewBuilder
++    private var capabilityRow: some View {
++        let row = HStack(spacing: 10) {
++            badge("ML upscale", mlOK)
++            badge("MetalFX", fxOK)
++            badge("Frame gen", fgOK)
++        }
++        .font(.caption.weight(.medium))
++        .padding(.vertical, 6)
++        .padding(.horizontal, 10)
++
++        if #available(iOS 26.0, *) {
++            GlassEffectContainer { row.glassEffect(.regular, in: .capsule) }
++        } else {
++            row.background(.ultraThinMaterial, in: Capsule())
++        }
++    }
++
++    private func badge(_ title: String, _ ok: Bool) -> some View {
++        Label(title, systemImage: ok ? "checkmark.circle.fill" : "xmark.circle")
++            .foregroundStyle(ok ? Color.green : Color.secondary)
++    }
++}
++
++// MARK: - Liquid Glass helpers (iPadOS 26+, graceful fallback on older systems)
++
++extension View {
++    /// Liquid Glass surface in the given shape; falls back to a translucent material.
++    @ViewBuilder
++    func liquidGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
++        if #available(iOS 26.0, *) {
++            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
++        } else {
++            self.background(.ultraThinMaterial, in: shape)
++        }
++    }
++
++    /// Prominent (tinted) Liquid Glass button; .borderedProminent before iPadOS 26.
++    @ViewBuilder
++    func liquidGlassProminentButton() -> some View {
++        if #available(iOS 26.0, *) {
++            self.buttonStyle(.glassProminent)
++        } else {
++            self.buttonStyle(.borderedProminent)
++        }
++    }
++
++    /// Regular Liquid Glass button; .bordered before iPadOS 26.
++    @ViewBuilder
++    func liquidGlassButton() -> some View {
++        if #available(iOS 26.0, *) {
++            self.buttonStyle(.glass)
++        } else {
++            self.buttonStyle(.bordered)
++        }
++    }
++}
+diff --git a/ios/Pylux/Views/HostCardView.swift b/ios/Pylux/Views/HostCardView.swift
+index 775530a..48b53ab 100644
+--- a/ios/Pylux/Views/HostCardView.swift
++++ b/ios/Pylux/Views/HostCardView.swift
+@@ -20,9 +20,8 @@ struct HostCardView: View {
+             }
+         }
+         .buttonStyle(.plain)
+-        .background(Color(.systemBackground))
+-        .clipShape(RoundedRectangle(cornerRadius: 16))
+-        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
++        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+         .padding(.horizontal, 16)
+         .padding(.top, 12)
+         .padding(.bottom, 4)
+diff --git a/ios/Pylux/Views/RegistrationView.swift b/ios/Pylux/Views/RegistrationView.swift
+index 8e6f12b..8888e9e 100644
+--- a/ios/Pylux/Views/RegistrationView.swift
++++ b/ios/Pylux/Views/RegistrationView.swift
+@@ -135,7 +135,7 @@ struct RegistrationView: View {
+                     Button("Register") {
+                         startRegistration()
+                     }
+-                    .buttonStyle(.borderedProminent)
++                    .liquidGlassProminentButton()
+                     .disabled(!isFormValid)
+                     .frame(maxWidth: .infinity)
+                     .padding(.top, 16)
+@@ -167,7 +167,7 @@ struct RegistrationView: View {
+ 
+                 if registSuccess {
+                     Button("Done") { dismiss() }
+-                        .buttonStyle(.borderedProminent)
++                        .liquidGlassProminentButton()
+                 }
+             }
+             .padding()
+diff --git a/ios/Pylux/Views/SettingsView.swift b/ios/Pylux/Views/SettingsView.swift
+index 6050de5..9caff3d 100644
+--- a/ios/Pylux/Views/SettingsView.swift
++++ b/ios/Pylux/Views/SettingsView.swift
+@@ -71,7 +71,7 @@ enum MotionSource: String, Codable, CaseIterable, Identifiable {
+ 
+ struct StreamPreferences: Codable {
+     // Remote Play
+-    var resolutionIndex: Int = 2       // default 720p (index 2 in updated array, matches Android)
++    var resolutionIndex: Int = 3       // default 1080p (feeds the upscaler) (index 2 in updated array, matches Android)
+     var fps: Int = 60
+     var bitrate: Int = 0               // 0 = auto (matches Android null -> auto)
+     var codec: Int = 1                 // 0=H264, 1=H265 (matches Android default H265)
+@@ -124,7 +124,7 @@ struct StreamPreferences: Codable {
+     }
+ 
+     init(
+-        resolutionIndex: Int = 2,
++        resolutionIndex: Int = 3,
+         fps: Int = 60,
+         bitrate: Int = 0,
+         codec: Int = 1,
+@@ -167,7 +167,7 @@ struct StreamPreferences: Codable {
+ 
+     init(from decoder: Decoder) throws {
+         let c = try decoder.container(keyedBy: CodingKeys.self)
+-        resolutionIndex = try c.decodeIfPresent(Int.self, forKey: .resolutionIndex) ?? 2
++        resolutionIndex = try c.decodeIfPresent(Int.self, forKey: .resolutionIndex) ?? 3
+         fps = try c.decodeIfPresent(Int.self, forKey: .fps) ?? 60
+         bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? 0
+         codec = try c.decodeIfPresent(Int.self, forKey: .codec) ?? 1
+@@ -369,6 +369,9 @@ struct SettingsView: View {
+             // 3. Remote Play Settings
+             remotePlaySection
+ 
++            // 3b. Upscaler + frame generation
++            EnhancementSettingsSection()
++
+             // 4. Cloud Settings (shared across cloud library + catalog)
+             cloudSettingsSection
+ 
+@@ -1053,7 +1056,7 @@ struct AccountView: View {
+                     }
+                 }
+                 .disabled(isLoggingIn)
+-                .buttonStyle(.borderedProminent)
++                .liquidGlassProminentButton()
+                 .controlSize(.large)
+                 
+                 Button {
+@@ -1067,7 +1070,7 @@ struct AccountView: View {
+                     }
+                 }
+                 .disabled(isLoggingIn)
+-                .buttonStyle(.bordered)
++                .liquidGlassButton()
+                 .controlSize(.large)
+                 
+                 if isLoggingIn {
+@@ -1168,7 +1171,7 @@ struct AccountView: View {
+                         .frame(maxWidth: .infinity)
+                     }
+                     .disabled(!codeReady)
+-                    .buttonStyle(.borderedProminent)
++                    .liquidGlassProminentButton()
+                     
+                     if browserOpened {
+                         Button {
+@@ -1180,7 +1183,7 @@ struct AccountView: View {
+                             }
+                             .frame(maxWidth: .infinity)
+                         }
+-                        .buttonStyle(.borderedProminent)
++                        .liquidGlassProminentButton()
+                         .tint(.green)
+                     }
+                 } header: {
+diff --git a/ios/Pylux/Views/StreamView.swift b/ios/Pylux/Views/StreamView.swift
+index 51528f5..b0a334c 100644
+--- a/ios/Pylux/Views/StreamView.swift
++++ b/ios/Pylux/Views/StreamView.swift
+@@ -92,6 +92,8 @@ struct StreamView: View {
+         parts.append(String(format: "%.0f FPS", m.fps))
+         if m.rttMs > 0 { parts.append(String(format: "%.0f ms", m.rttMs)) }
+         parts.append("\(m.width)×\(m.height)")
++        let enh = session.enhancer.statusText
++        if !enh.isEmpty { parts.append(enh) }
+         statsText = parts.joined(separator: "   •   ")
+     }
+ 
+@@ -136,9 +138,8 @@ struct StreamView: View {
+                         .fixedSize()
+                         .padding(.horizontal, 12)
+                         .padding(.vertical, 5)
+-                        .background(Color.black.opacity(0.4))
+-                        .cornerRadius(6)
+-                        .padding(.top, 1)
++                        .liquidGlass(in: Capsule())
++                        .padding(.top, 4)
+                         .allowsHitTesting(false)
+                     Spacer()
+                 }
+@@ -389,7 +390,9 @@ struct StreamView: View {
+         }
+         .padding(.horizontal, 16)
+         .padding(.vertical, 8)
+-        .background(Color.black.opacity(0.6))
++        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .padding(.horizontal, 12)
++        .padding(.top, 6)
+     }
+ 
+     private func displayModeButton(_ mode: DisplayMode, icon: String) -> some View {
+@@ -460,7 +463,7 @@ private struct LoginPinEntryView: View {
+                     Button("Cancel", role: .cancel, action: onCancel)
+                         .foregroundStyle(.white)
+                     Button("Submit", action: onSubmit)
+-                        .buttonStyle(.borderedProminent)
++                        .liquidGlassProminentButton()
+                         .disabled(pinEntry.count != 4)
+                 }
+             }
