@@ -75,6 +75,8 @@ final class StreamSession: ObservableObject {
     let pipManager = PictureInPictureManager()
     private var sessionRef: ChiakiSessionRef?
     private var videoDecoder: PyluxVideoDecoder?
+    /// Upscaler + frame generation stage between the decoder and the display layer.
+    let enhancer = StreamEnhancer()
     /// Stored view so we can attach when decoder becomes available (matches Android's stored surface).
     private weak var pendingVideoView: StreamVideoUIView?
     private var eventReceiver: SessionEventReceiver?
@@ -259,6 +261,7 @@ final class StreamSession: ObservableObject {
         os_log(.default, log: sessionLog, "[StreamSession] attachToView decoder=%{public}@ layer=%{public}@ view.bounds=%.0fx%.0f",
                videoDecoder != nil ? "set" : "nil", layer != nil ? "ok" : "nil", bounds.width, bounds.height)
         videoDecoder?.setDisplayLayer(layer)
+        enhancer.attach(layer: layer)
         if let layer = layer {
             pipManager.configure(with: layer)
         }
@@ -576,12 +579,14 @@ final class StreamSession: ObservableObject {
             }
             self.sessionRef = ref
             self.videoDecoder = decoder
+            self.enhancer.install(on: decoder)
             self.eventReceiver = receiver
             // Attach stored view immediately (matches Android: setSurface when session created)
             if let view = self.pendingVideoView, let layer = view.videoDisplayLayer {
                 let b = layer.bounds
                 os_log(.default, log: sessionLog, "[StreamSession] attaching stored view to new decoder layer.bounds=%.0fx%.0f", b.width, b.height)
                 decoder.setDisplayLayer(layer)
+                self.enhancer.attach(layer: layer)
             } else {
                 os_log(.default, log: sessionLog, "[StreamSession] no stored view to attach (pendingVideoView=%{public}@)", self.pendingVideoView != nil ? "set" : "nil")
             }
@@ -751,12 +756,14 @@ final class StreamSession: ObservableObject {
             self.holepunchSession = nil // claim already consumed above
             self.sessionRef = ref
             self.videoDecoder = decoder
+            self.enhancer.install(on: decoder)
             self.eventReceiver = receiver
             // Attach stored view immediately (matches Android: setSurface when session created)
             if let view = self.pendingVideoView, let layer = view.videoDisplayLayer {
                 let b = layer.bounds
                 os_log(.default, log: sessionLog, "[StreamSession] PSN: attaching stored view layer.bounds=%.0fx%.0f", b.width, b.height)
                 decoder.setDisplayLayer(layer)
+                self.enhancer.attach(layer: layer)
             } else {
                 os_log(.default, log: sessionLog, "[StreamSession] PSN: no stored view (pending=%d)", self.pendingVideoView != nil ? 1 : 0)
             }

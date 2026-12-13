@@ -135,7 +135,7 @@ struct RegistrationView: View {
                     Button("Register") {
                         startRegistration()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassProminentButton()
                     .disabled(!isFormValid)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 16)
@@ -167,7 +167,7 @@ struct RegistrationView: View {
 
                 if registSuccess {
                     Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .liquidGlassProminentButton()
                 }
             }
             .padding()

@@ -19,6 +19,13 @@ typedef NS_ENUM(NSInteger, PyluxVideoCodec) {
 typedef void (^PyluxVideoDecoderFrameCallback)(CVPixelBufferRef pixelBuffer, CMTime presentationTime);
 
 /**
+ * Optional post-processing hook (upscaler / frame generation). Called on the decoder thread.
+ * Return YES when the handler takes ownership of presenting the frame; the decoder then
+ * skips its own enqueue to the display layer. Return NO to use the normal direct path.
+ */
+typedef BOOL (^PyluxVideoDecoderEnhanceHandler)(CVPixelBufferRef pixelBuffer, CMTime presentationTime);
+
+/**
  * VideoToolbox decoder for Chiaki H.264/HEVC stream.
  * Accepts Annex B NAL data, decodes via VTDecompressionSession, outputs CVPixelBuffers.
  */
@@ -28,6 +35,7 @@ typedef void (^PyluxVideoDecoderFrameCallback)(CVPixelBufferRef pixelBuffer, CMT
 @property (nonatomic, assign) int32_t height;
 @property (nonatomic, assign) PyluxVideoCodec codec;
 @property (nonatomic, copy, nullable) PyluxVideoDecoderFrameCallback frameCallback;
+@property (atomic, copy, nullable) PyluxVideoDecoderEnhanceHandler enhanceHandler;
 
 - (instancetype)initWithWidth:(int32_t)width height:(int32_t)height codec:(PyluxVideoCodec)codec;
 

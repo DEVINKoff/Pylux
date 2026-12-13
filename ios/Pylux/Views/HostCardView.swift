@@ -20,9 +20,8 @@ struct HostCardView: View {
             }
         }
         .buttonStyle(.plain)
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 4)

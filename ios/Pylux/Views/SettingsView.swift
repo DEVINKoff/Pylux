@@ -71,7 +71,7 @@ enum MotionSource: String, Codable, CaseIterable, Identifiable {
 
 struct StreamPreferences: Codable {
     // Remote Play
-    var resolutionIndex: Int = 2       // default 720p (index 2 in updated array, matches Android)
+    var resolutionIndex: Int = 3       // default 1080p (feeds the upscaler) (index 2 in updated array, matches Android)
     var fps: Int = 60
     var bitrate: Int = 0               // 0 = auto (matches Android null -> auto)
     var codec: Int = 1                 // 0=H264, 1=H265 (matches Android default H265)
@@ -124,7 +124,7 @@ struct StreamPreferences: Codable {
     }
 
     init(
-        resolutionIndex: Int = 2,
+        resolutionIndex: Int = 3,
         fps: Int = 60,
         bitrate: Int = 0,
         codec: Int = 1,
@@ -167,7 +167,7 @@ struct StreamPreferences: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        resolutionIndex = try c.decodeIfPresent(Int.self, forKey: .resolutionIndex) ?? 2
+        resolutionIndex = try c.decodeIfPresent(Int.self, forKey: .resolutionIndex) ?? 3
         fps = try c.decodeIfPresent(Int.self, forKey: .fps) ?? 60
         bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? 0
         codec = try c.decodeIfPresent(Int.self, forKey: .codec) ?? 1
@@ -368,6 +368,9 @@ struct SettingsView: View {
 
             // 3. Remote Play Settings
             remotePlaySection
+
+            // 3b. Upscaler + frame generation
+            EnhancementSettingsSection()
 
             // 4. Cloud Settings (shared across cloud library + catalog)
             cloudSettingsSection
@@ -1053,7 +1056,7 @@ struct AccountView: View {
                     }
                 }
                 .disabled(isLoggingIn)
-                .buttonStyle(.borderedProminent)
+                .liquidGlassProminentButton()
                 .controlSize(.large)
                 
                 Button {
@@ -1067,7 +1070,7 @@ struct AccountView: View {
                     }
                 }
                 .disabled(isLoggingIn)
-                .buttonStyle(.bordered)
+                .liquidGlassButton()
                 .controlSize(.large)
                 
                 if isLoggingIn {
@@ -1168,7 +1171,7 @@ struct AccountView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .disabled(!codeReady)
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassProminentButton()
                     
                     if browserOpened {
                         Button {
@@ -1180,7 +1183,7 @@ struct AccountView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .liquidGlassProminentButton()
                         .tint(.green)
                     }
                 } header: {

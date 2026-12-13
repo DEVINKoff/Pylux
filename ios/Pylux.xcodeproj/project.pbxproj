@@ -13,6 +13,8 @@
 		A1000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000014 /* Assets.xcassets */; };
 		A1000005 /* ChiakiSessionBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000017 /* ChiakiSessionBridge.m */; };
 		A1000006 /* StreamVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* StreamVideoView.swift */; };
+		A7000001 /* StreamEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7000002 /* StreamEnhancer.swift */; };
+		A7000003 /* EnhancementSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7000004 /* EnhancementSettingsView.swift */; };
 		A1000007 /* VideoDecoder.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000021 /* VideoDecoder.m */; };
 		A1000008 /* SessionEventReceiver.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000023 /* SessionEventReceiver.m */; };
 		A1000009 /* StreamSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000025 /* StreamSession.swift */; };
@@ -76,6 +78,8 @@
 		A1000017 /* ChiakiSessionBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ChiakiSessionBridge.m; sourceTree = "<group>"; };
 		A1000018 /* ChiakiSessionBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ChiakiSessionBridge.h; sourceTree = "<group>"; };
 		A1000019 /* StreamVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamVideoView.swift; sourceTree = "<group>"; };
+		A7000002 /* StreamEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamEnhancer.swift; sourceTree = "<group>"; };
+		A7000004 /* EnhancementSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnhancementSettingsView.swift; sourceTree = "<group>"; };
 		A1000021 /* VideoDecoder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = VideoDecoder.m; sourceTree = "<group>"; };
 		A1000022 /* VideoDecoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VideoDecoder.h; sourceTree = "<group>"; };
 		A1000023 /* SessionEventReceiver.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SessionEventReceiver.m; sourceTree = "<group>"; };
@@ -235,6 +239,7 @@
 		A2000004 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				A7000002 /* StreamEnhancer.swift */,
 				A3000006 /* CloudCatalogService.swift */,
 				A3000005 /* CloudStreamingBackend.swift */,
 				A1000200 /* PictureInPictureManager.swift */,
@@ -253,6 +258,7 @@
 		A2000005 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A7000004 /* EnhancementSettingsView.swift */,
 				A1000125 /* AutoRegistrationView.swift */,
 				A3000007 /* CloudPlayView.swift */,
 				A3000050 /* CachedAsyncImage.swift */,
@@ -365,6 +371,8 @@
 				A1000145 /* PyluxAppDelegate.swift in Sources */,
 				A1000002 /* ContentView.swift in Sources */,
 				A1000006 /* StreamVideoView.swift in Sources */,
+				A7000001 /* StreamEnhancer.swift in Sources */,
+				A7000003 /* EnhancementSettingsView.swift in Sources */,
 				A1000003 /* ChiakiBridge.m in Sources */,
 				A1000192 /* PyluxChiakiLog.m in Sources */,
 				A1000005 /* ChiakiSessionBridge.m in Sources */,

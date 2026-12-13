@@ -49,6 +49,10 @@ static void outputCallback(void *decompressionOutputRefCon,
     if (dec.frameCallback) {
         dec.frameCallback(imageBuffer, presentationTimeStamp);
     }
+    PyluxVideoDecoderEnhanceHandler enhance = dec.enhanceHandler;
+    if (enhance && enhance(imageBuffer, presentationTimeStamp)) {
+        return;
+    }
     __strong AVSampleBufferDisplayLayer *layer = dec.displayLayer;
     if (!layer && dec.framesDecoded <= 3) {
         os_log_with_type(g_vdec_log, OS_LOG_TYPE_DEFAULT, "[outputCallback] No displayLayer attached, frame %llu", (unsigned long long)dec.framesDecoded);

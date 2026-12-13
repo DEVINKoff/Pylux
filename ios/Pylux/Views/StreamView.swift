@@ -92,6 +92,8 @@ struct StreamView: View {
         parts.append(String(format: "%.0f FPS", m.fps))
         if m.rttMs > 0 { parts.append(String(format: "%.0f ms", m.rttMs)) }
         parts.append("\(m.width)×\(m.height)")
+        let enh = session.enhancer.statusText
+        if !enh.isEmpty { parts.append(enh) }
         statsText = parts.joined(separator: "   •   ")
     }
 
@@ -136,9 +138,8 @@ struct StreamView: View {
                         .fixedSize()
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Color.black.opacity(0.4))
-                        .cornerRadius(6)
-                        .padding(.top, 1)
+                        .liquidGlass(in: Capsule())
+                        .padding(.top, 4)
                         .allowsHitTesting(false)
                     Spacer()
                 }
@@ -389,7 +390,9 @@ struct StreamView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.6))
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
     private func displayModeButton(_ mode: DisplayMode, icon: String) -> some View {
@@ -460,7 +463,7 @@ private struct LoginPinEntryView: View {
                     Button("Cancel", role: .cancel, action: onCancel)
                         .foregroundStyle(.white)
                     Button("Submit", action: onSubmit)
-                        .buttonStyle(.borderedProminent)
+                        .liquidGlassProminentButton()
                         .disabled(pinEntry.count != 4)
                 }
             }
